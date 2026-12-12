@@ -3,14 +3,14 @@ import { readFile } from "node:fs/promises";
 import { isCorrectAnswer, normalizeAnswer, questionBank, topicDetails } from "./questions.mjs";
 import { getFriendlyExplanation } from "./explanations.mjs";
 
-assert.equal(questionBank.length, 64);
-assert.equal(new Set(questionBank.map((question) => question.id)).size, 64);
+assert.equal(questionBank.length, 128);
+assert.equal(new Set(questionBank.map((question) => question.id)).size, 128);
 
 for (const topic of topicDetails) {
   const questions = questionBank.filter((question) => question.topic === topic.id);
-  assert.equal(questions.length, 16, `${topic.id} should have 16 questions`);
-  assert.equal(questions.filter((question) => question.type === "choice").length, 8);
-  assert.equal(questions.filter((question) => question.type === "blank").length, 8);
+  assert.equal(questions.length, 32, `${topic.id} should have 32 questions`);
+  assert.equal(questions.filter((question) => question.type === "choice").length, 16);
+  assert.equal(questions.filter((question) => question.type === "blank").length, 16);
 }
 
 const inspiredQuestions = questionBank.filter((question) => question.inspiration);
@@ -237,6 +237,9 @@ globalThis.document = {
 
 await import("./app.mjs");
 
+assert.match(elements.get("#question-count").innerHTML, /PREGUNTA 01 <span>\/ 128<\/span>/);
+assert.equal(elements.get("#progress-track").attributes["aria-valuemax"], "128");
+
 const nanaPhraseSlides = elements.get("#nana-phrase-track").children;
 assert.equal(nanaPhraseStatus.textContent, "1 / 11");
 elements.get("#nana-next").click();
@@ -256,7 +259,7 @@ assert.match(elements.get("#quick-rule-content").innerHTML, /Fórmula:[\s\S]*Eje
 assert.equal(elements.get("#topic-list").querySelectorAll(".topic-progress-filter").length, 4);
 elements.get("#topic-list").querySelectorAll(".topic-progress-filter").find((button) => button.dataset.topic === "present-continuous").click();
 assert.equal(elements.get("#topic-select").value, "present-continuous", "topic mastery buttons should filter the quiz");
-assert.equal(elements.get("#session-goal-count").textContent, "0 / 16", "the session goal should fit a single-topic deck");
+assert.equal(elements.get("#session-goal-count").textContent, "0 / 20", "the session goal should remain capped at 20 questions");
 
 const topicSelect = elements.get("#topic-select");
 const typeSelect = elements.get("#type-select");
@@ -338,7 +341,7 @@ assert.match(elements.get("#feedback").innerHTML, /quiere decir/);
 assert.ok(!elements.get("#feedback").innerHTML.includes(question.rule), "feedback should not show the technical English rule verbatim");
 assert.match(elements.get("#score-value").innerHTML, /^1<span> \/ 1<\/span>/);
 assert.equal(elements.get("#best-streak-value").textContent, "1");
-assert.equal(elements.get("#session-goal-count").textContent, "1 / 8");
+assert.equal(elements.get("#session-goal-count").textContent, "1 / 16");
 assert.match(elements.get("#quick-rule-content").innerHTML, /Sujeto \+ verbo base/);
 assert.match(elements.get("#topic-list").innerHTML, /1\/1 · 100%/);
 assert.equal(elements.get("#recent-answer-list").querySelectorAll(".recent-answer-badge").length, 1);
@@ -398,4 +401,4 @@ document.dispatch("click", { target: promptGlossaryTrigger, preventDefault() {},
 assert.equal(glossaryPopover.hidden, false, "tapping the prompt vocabulary should open its definition");
 assert.match(glossaryPopover.innerHTML, new RegExp(question.glossary[0].meaning));
 
-console.log("PASS: 64-question bank, prompt vocabulary, clearer context clues, 11-slide NANA carousel, inspiration notes, strict answer validation, scoring, feedback, review/resume, fill-in, and Enter shortcut.");
+console.log("PASS: 128-question bank, prompt vocabulary, clearer context clues, 11-slide NANA carousel, inspiration notes, strict answer validation, scoring, feedback, review/resume, fill-in, and Enter shortcut.");

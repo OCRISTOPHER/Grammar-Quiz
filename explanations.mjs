@@ -58,7 +58,7 @@ const contextTranslations = {
   "when I called": "cuando llamé",
 };
 
-const presentPlans = new Set(["pc-04", "pc-08", "pc-11", "pc-14", "pc-16"]);
+const presentPlans = new Set(["pc-04", "pc-08", "pc-11", "pc-14", "pc-16", "pc-20", "pc-27", "pc-30", "pc-32"]);
 const auxiliaryPattern = /^(am|is|are|was|were|isn't|aren't|wasn't|weren't|don't|doesn't|didn't|do|does|did)\b/i;
 const bePattern = /\b(am|is|are|was|were|isn't|aren't|wasn't|weren't|i'm)\b/i;
 const doPattern = /\b(do|does|did|don't|doesn't|didn't)\b/i;

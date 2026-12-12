@@ -1,6 +1,6 @@
 # Práctica de gramática inglesa
 
-Quiz estático para practicar Present Simple, Present Continuous, Present Simple con `to be` y Past Continuous. Incluye 64 preguntas (16 por tema), modo mixto, opción múltiple, completar espacios, explicaciones, estadísticas de sesión y repaso de errores.
+Quiz estático para practicar Present Simple, Present Continuous, Present Simple con `to be` y Past Continuous. Incluye 128 preguntas (32 por tema), modo mixto, opción múltiple, completar espacios, explicaciones, estadísticas de sesión y repaso de errores.
 
 ## Ejecutar
 
