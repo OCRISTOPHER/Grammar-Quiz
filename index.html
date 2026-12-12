@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#fff0f4" />
+    <meta name="description" content="Practica cuatro tiempos verbales en inglés con preguntas interactivas y explicaciones claras." />
+    <title>Práctica de gramática inglesa</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,600&family=Nunito+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Inicio">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="brand-berry" aria-hidden="true">🍓</span>
+        </a>
+        <div class="topbar-note"><span class="status-dot"></span> UNA CANCIÓN TAMBIÉN PUEDE SER UN LUGAR AL QUE VOLVER</div>
+      </header>
+
+      <main>
+        <section class="intro" aria-labelledby="page-title">
+          <div class="intro-copy">
+            <p class="eyebrow"><span class="eyebrow-line"></span> APRENDER TAMBIÉN PUEDE SER DULCE</p>
+            <h1 id="page-title">“Don't give<br /><span>up so soon,</span><br />Hachiko.”</h1>
+            <p class="intro-description">“A veces, una canción convierte una ciudad nueva en un lugar propio.”<br class="desktop-break" /> Práctica, música y un pasito a la vez. 🍓</p>
+          </div>
+        </section>
+
+        <section class="workspace" aria-label="Práctica de gramática">
+          <div class="quiz-column">
+            <div class="quiz-toolbar">
+              <label class="select-wrap">
+                <span class="sr-only">Tema gramatical</span>
+                <select id="topic-select" aria-label="Elegir tema">
+                  <option value="mixed">✳　Mixto</option>
+                  <option value="present-simple">Present Simple</option>
+                  <option value="present-continuous">Present Continuous</option>
+                  <option value="to-be">Present Simple · To Be</option>
+                  <option value="past-continuous">Past Continuous</option>
+                </select>
+              </label>
+              <label class="select-wrap type-select-wrap">
+                <span class="sr-only">Tipo de pregunta</span>
+                <select id="type-select" aria-label="Elegir tipo de pregunta">
+                  <option value="both">Todos los tipos</option>
+                  <option value="choice">Opción múltiple</option>
+                  <option value="blank">Completar espacios</option>
+                </select>
+              </label>
+              <button class="icon-button" id="restart-button" type="button" title="Empezar una sesión nueva" aria-label="Empezar una sesión nueva">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4.9 9a7 7 0 0 1 11.6-2.6L20 12M4 17v-5h5m10.1 3a7 7 0 0 1-11.6 2.6L4 12" /></svg>
+              </button>
+            </div>
+
+            <article class="question-card" aria-live="polite">
+              <div class="window-titlebar">
+                <span class="window-title-icon" aria-hidden="true">🍓</span>
+                <span>quiz.exe</span>
+                <span class="window-controls" aria-hidden="true"><span>−</span><span>□</span><span>×</span></span>
+              </div>
+              <div class="question-meta">
+                <span class="question-count" id="question-count">PREGUNTA 01 <span>/ 64</span></span>
+                <span class="question-kind" id="question-kind">OPCIÓN MÚLTIPLE</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-label="Progreso del quiz" aria-valuemin="0" aria-valuemax="64" aria-valuenow="0" id="progress-track">
+                <span id="progress-fill"></span>
+              </div>
+
+              <div class="prompt-area">
+                <div class="topic-chip" id="topic-chip"><span class="chip-dot"></span> Present Simple</div>
+                <label class="glossary-toggle" for="glossary-toggle">
+                  <input id="glossary-toggle" type="checkbox" role="switch" aria-label="Mostrar ayudas de vocabulario" checked />
+                  <span class="glossary-switch" aria-hidden="true"></span>
+                  <span>Ayuda de vocabulario</span>
+                </label>
+                <p class="prompt-label" id="prompt-label">ELIGE LA FORMA CORRECTA</p>
+                <h2 class="question-prompt" id="question-prompt"></h2>
+                <figure class="inspiration-note" id="inspiration-note" hidden>
+                  <blockquote id="inspiration-text"></blockquote>
+                  <figcaption id="inspiration-credit"></figcaption>
+                </figure>
+                <div class="context-hint" id="context-hint"><span></span></div>
+              </div>
+
+              <div class="answer-area" id="answer-area"></div>
+              <div class="feedback" id="feedback" hidden aria-live="assertive"></div>
+
+              <div class="card-actions">
+                <span class="keyboard-tip"><kbd>↵</kbd> <span id="keyboard-hint">para comprobar</span></span>
+                <button class="primary-button" id="submit-button" type="button">Comprobar respuesta <span aria-hidden="true">↗</span></button>
+              </div>
+            </article>
+            <p class="question-footnote"><span aria-hidden="true">✳</span> No hay prisa: aprende el porqué, no solo la respuesta.</p>
+          </div>
+
+          <aside class="progress-panel" aria-label="Progreso de la sesión">
+            <div class="panel-heading">
+              <div><p class="eyebrow panel-eyebrow">TU SESIÓN</p><h2>Progreso</h2></div>
+              <span class="panel-spark" aria-hidden="true">✳</span>
+            </div>
+
+            <section class="session-goal" aria-label="Meta de sesión">
+              <div class="session-goal-heading"><span>Meta de sesión</span><strong id="session-goal-count">0 / 20</strong></div>
+              <div class="session-goal-track" id="session-goal-track" role="progressbar" aria-label="Preguntas respondidas hacia la meta de sesión" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="session-goal-fill"></span></div>
+              <span class="session-goal-caption">preguntas completadas</span>
+            </section>
+
+            <div class="stat-grid">
+              <div class="stat-card score-stat"><span class="stat-label">PUNTOS</span><strong id="score-value">0<span> / 0</span></strong><span class="stat-caption">respuestas correctas</span></div>
+              <div class="stat-card streak-stat"><span class="stat-label">RACHA</span><strong><span id="streak-value">0</span><span class="streak-flame" aria-hidden="true">↗</span></strong><span class="stat-caption">aciertos seguidos</span><div class="streak-details"><span>Mejor racha <strong id="best-streak-value">0</strong></span><span>Tiempo de práctica <strong id="practice-time-value">00:00</strong></span></div></div>
+            </div>
+
+            <div class="accuracy-row"><span>Precisión</span><strong id="accuracy-value">—</strong></div>
+            <section class="recent-answers" aria-labelledby="recent-answers-title">
+              <div class="recent-answers-heading"><span id="recent-answers-title">ÚLTIMAS RESPUESTAS</span><span>6 máx.</span></div>
+              <div class="recent-answer-list" id="recent-answer-list" aria-label="Respuestas recientes"></div>
+              <p class="recent-answer-detail" id="recent-answer-detail" hidden aria-live="polite"></p>
+            </section>
+            <div class="topic-progress-heading"><span>DOMINIO POR TEMA</span><span id="topics-done">0 / 4</span></div>
+            <div class="topic-list" id="topic-list"></div>
+
+            <details class="quick-rule">
+              <summary>Regla rápida <span aria-hidden="true">＋</span></summary>
+              <div class="quick-rule-content" id="quick-rule-content"></div>
+            </details>
+
+            <div class="review-card" id="review-card">
+              <div class="review-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z" /><path d="M9 12h6m-3-3v6" /></svg></div>
+              <div class="review-copy"><strong>Un repaso que suma</strong><span id="review-count">Aún no hay preguntas para repasar.</span></div>
+              <button class="review-button" id="review-button" type="button" disabled>Repasar <span aria-hidden="true">→</span></button>
+            </div>
+
+            <div class="quote-card"><span class="quote-mark">“</span><p>Dos voces distintas también pueden encontrar el mismo ritmo.</p><span class="quote-credit">NANA</span></div>
+          </aside>
+        </section>
+
+        <section class="how-to" id="how-to" aria-label="Consejo de práctica">
+          <span class="how-icon" aria-hidden="true">🍓</span>
+          <p><strong>Tip:</strong> fíjate en las pistas de tiempo: son pequeñas ayuditas para elegir la forma correcta.</p>
+          <span class="how-shortcut"><kbd>1</kbd>–<kbd>4</kbd> elegir opción</span>
+        </section>
+
+        <section class="nana-phrases" id="nana-phrases" aria-label="Frases de NANA" aria-roledescription="carrusel">
+          <div class="nana-phrase-window">
+            <div class="nana-phrases-track" id="nana-phrase-track">
+              <blockquote class="nana-phrase" aria-hidden="false">“Hey, Nana... why are achieving your dreams and being happy two such different things? Even now, I still don't understand.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“The dreams we pursue and the reality that pursues us always run parallel; they never cross paths.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“Don't give up so soon, Hachiko. Life is about falling down again and again and getting back up. As long as you keep getting back up, you've won.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“Even if the moon looks like it's waning, it never actually changes shape. Never forget that.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“Hey, Hachi... No matter how much pain people cause each other, or how many times they do it, loving someone is never pointless.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“You know, Hachi... I was too selfish to accept you as you were. I simply preferred the pain of tearing myself apart to the loneliness of losing everything.” — Nana Osaki</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“You know, Hachi? I still think life is what each of us makes of it. The difference is that now I understand not everyone can be strong all the time.” — Nana Osaki</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“People often say that only true friends argue, but arguments are really just a clash of egos between two people.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“No matter how hard we try to forget our mistakes and our wounds, that doesn't make them disappear.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“Sometimes I wonder whether we'll ever truly understand each other, or whether we're just content not to be alone.”</blockquote>
+              <blockquote class="nana-phrase" aria-hidden="true">“Hey, Nana... If you and I had been a couple, you would have been my first love. If you'd been a boy, I'm sure we would've loved each other so much, without caring what anyone said or worrying about anything else... But it can't be. No matter how much I wish it, it can't be.” — Nana Komatsu (Hachi)</blockquote>
+            </div>
+          </div>
+          <div class="nana-carousel-controls" aria-label="Controles de frases">
+            <button class="nana-carousel-button" id="nana-previous" type="button" aria-label="Frase anterior">←</button>
+            <span class="nana-phrase-status" id="nana-phrase-status" aria-live="polite" aria-atomic="true">1 / 11</span>
+            <button class="nana-carousel-button" id="nana-next" type="button" aria-label="Frase siguiente">→</button>
+            <button class="nana-carousel-button nana-pause" id="nana-pause" type="button" aria-pressed="false">Pausar</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer"><span>GRAMÁTICA INGLESA © 2026</span><span>SEGUIMOS CANTANDO, AUNQUE CAMBIE EL CAMINO. 🍓</span></footer>
+    </div>
+    <div class="glossary-popover" id="glossary-popover" role="tooltip" hidden></div>
+  </body>
+</html>
