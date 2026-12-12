@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#fff0f4" />
-    <meta name="description" content="Practica cuatro tiempos verbales en inglés con preguntas interactivas y explicaciones claras." />
+    <meta name="description" content="Practica gramática inglesa, identifica tiempos verbales y aprende phrasal verbs con explicaciones interactivas." />
     <title>Práctica de gramática inglesa</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -42,6 +42,23 @@
                   <option value="present-continuous">Present Continuous</option>
                   <option value="to-be">Present Simple · To Be</option>
                   <option value="past-continuous">Past Continuous</option>
+                  <option value="phrasal-verbs">Phrasal Verbs</option>
+                </select>
+              </label>
+              <label class="select-wrap mode-select-wrap">
+                <span class="sr-only">Modo de práctica</span>
+                <select id="mode-select" aria-label="Elegir modo">
+                  <option value="practice">Práctica de formas</option>
+                  <option value="identify">Identificar el tiempo</option>
+                </select>
+              </label>
+              <label class="select-wrap difficulty-select-wrap">
+                <span class="sr-only">Dificultad</span>
+                <select id="difficulty-select" aria-label="Elegir dificultad">
+                  <option value="all">Todos los niveles</option>
+                  <option value="basic">Básico</option>
+                  <option value="intermediate">Intermedio</option>
+                  <option value="advanced">Avanzado</option>
                 </select>
               </label>
               <label class="select-wrap type-select-wrap">
@@ -56,6 +73,12 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4.9 9a7 7 0 0 1 11.6-2.6L20 12M4 17v-5h5m10.1 3a7 7 0 0 1-11.6 2.6L4 12" /></svg>
               </button>
             </div>
+            <div class="daily-status" aria-live="polite">
+              <span><span class="daily-status-dot" aria-hidden="true"></span><span id="daily-date">Lote diario</span></span>
+              <span id="daily-countdown">Nuevas preguntas al cambiar el día</span>
+              <button class="free-mode-button" id="free-mode-toggle" type="button" aria-pressed="false">Modo libre · Más preguntas</button>
+            </div>
+            <p class="selection-notice" id="selection-notice" role="status" hidden></p>
 
             <article class="question-card" aria-live="polite">
               <div class="window-titlebar">
@@ -64,10 +87,11 @@
                 <span class="window-controls" aria-hidden="true"><span>−</span><span>□</span><span>×</span></span>
               </div>
               <div class="question-meta">
-                <span class="question-count" id="question-count">PREGUNTA 01 <span>/ 128</span></span>
+                <span class="question-count" id="question-count">PREGUNTA 01 <span>/ 20</span></span>
                 <span class="question-kind" id="question-kind">OPCIÓN MÚLTIPLE</span>
+                <span class="difficulty-badge" id="difficulty-badge">BÁSICO</span>
               </div>
-              <div class="progress-track" role="progressbar" aria-label="Progreso del quiz" aria-valuemin="0" aria-valuemax="128" aria-valuenow="0" id="progress-track">
+              <div class="progress-track" role="progressbar" aria-label="Progreso del quiz" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0" id="progress-track">
                 <span id="progress-fill"></span>
               </div>
 
@@ -116,6 +140,7 @@
             </div>
 
             <div class="accuracy-row"><span>Precisión</span><strong id="accuracy-value">—</strong></div>
+            <div class="accuracy-row difficulty-summary-row"><span>Nivel activo</span><strong id="difficulty-summary">Todos</strong></div>
             <section class="recent-answers" aria-labelledby="recent-answers-title">
               <div class="recent-answers-heading"><span id="recent-answers-title">ÚLTIMAS RESPUESTAS</span><span>6 máx.</span></div>
               <div class="recent-answer-list" id="recent-answer-list" aria-label="Respuestas recientes"></div>

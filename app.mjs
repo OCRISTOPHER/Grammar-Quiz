@@ -1,10 +1,19 @@
 import { isCorrectAnswer, normalizeAnswer, questionBank, topicDetails } from "./questions.mjs";
 import { getFriendlyExplanation } from "./explanations.mjs";
+import { DAILY_QUESTION_COUNT, getLocalDateKey, selectDailyQuestions, selectDeterministically } from "./selection.mjs";
+import { loadPreferences, readJson, savePreferences, sessionStorageKey, writeJson } from "./storage.mjs";
 
 const topicSelect = document.querySelector("#topic-select");
 const typeSelect = document.querySelector("#type-select");
+const modeSelect = document.querySelector("#mode-select");
+const difficultySelect = document.querySelector("#difficulty-select");
+const dailyDate = document.querySelector("#daily-date");
+const dailyCountdown = document.querySelector("#daily-countdown");
+const freeModeToggle = document.querySelector("#free-mode-toggle");
+const selectionNotice = document.querySelector("#selection-notice");
 const questionCount = document.querySelector("#question-count");
 const questionKind = document.querySelector("#question-kind");
+const difficultyBadge = document.querySelector("#difficulty-badge");
 const progressTrack = document.querySelector("#progress-track");
 const progressFill = document.querySelector("#progress-fill");
 const topicChip = document.querySelector("#topic-chip");
@@ -36,12 +45,23 @@ const sessionGoalCount = document.querySelector("#session-goal-count");
 const sessionGoalTrack = document.querySelector("#session-goal-track");
 const sessionGoalFill = document.querySelector("#session-goal-fill");
 const accuracyValue = document.querySelector("#accuracy-value");
+const difficultySummary = document.querySelector("#difficulty-summary");
 const topicsDone = document.querySelector("#topics-done");
 const topicList = document.querySelector("#topic-list");
 const recentAnswerList = document.querySelector("#recent-answer-list");
 const recentAnswerDetail = document.querySelector("#recent-answer-detail");
 const quickRuleContent = document.querySelector("#quick-rule-content");
 const reviewCount = document.querySelector("#review-count");
+
+const difficultyNames = { basic: "Básico", intermediate: "Intermedio", advanced: "Avanzado", all: "Todos" };
+const preferences = loadPreferences();
+const allowedTopics = new Set(["mixed", ...topicDetails.map(({ id }) => id)]);
+const savedTopic = allowedTopics.has(preferences.topic) ? preferences.topic : topicSelect.value || "mixed";
+topicSelect.value = savedTopic;
+modeSelect.value = ["practice", "identify"].includes(preferences.mode) ? preferences.mode : "practice";
+difficultySelect.value = Object.hasOwn(difficultyNames, preferences.difficulty) ? preferences.difficulty : "all";
+typeSelect.value = ["both", "choice", "blank"].includes(preferences.type) ? preferences.type : typeSelect.value || "both";
+glossaryToggle.checked = preferences.glossaryEnabled !== false;
 
 const stats = Object.fromEntries(topicDetails.map(({ id }) => [id, { correct: 0, answered: 0 }]));
 const state = {
@@ -54,12 +74,17 @@ const state = {
   bestStreak: 0,
   startedAt: Date.now(),
   history: [],
-  glossaryEnabled: true,
+  glossaryEnabled: glossaryToggle.checked,
   misses: new Map(),
   reviewQueue: null,
   reviewMode: false,
   resumeIndex: 0,
   completed: false,
+  freeMode: Boolean(preferences.freeMode),
+  activeDate: getLocalDateKey(),
+  lastAnswer: null,
+  lastCorrect: null,
+  fallbackNotice: "",
 };
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
@@ -123,7 +148,14 @@ function renderGlossaryText(text, glossary = []) {
 }
 
 function renderQuestionText(question) {
-  questionPrompt.innerHTML = renderGlossaryText(question.prompt, question.glossary).replace(/___/g, '<span class="blank-mark">___</span>');
+  if (question.focus) {
+    const focusIndex = question.prompt.indexOf(question.focus);
+    questionPrompt.innerHTML = focusIndex < 0
+      ? renderGlossaryText(question.prompt, question.glossary)
+      : `${renderGlossaryText(question.prompt.slice(0, focusIndex), question.glossary)}<strong class="tense-focus">${renderGlossaryText(question.focus, question.glossary)}</strong>${renderGlossaryText(question.prompt.slice(focusIndex + question.focus.length), question.glossary)}`;
+  } else {
+    questionPrompt.innerHTML = renderGlossaryText(question.prompt, question.glossary).replace(/___/g, '<span class="blank-mark">___</span>');
+  }
   const explanation = getFriendlyExplanation(question);
   contextHint.querySelector("span:last-child").innerHTML = `PISTA · <strong>${escapeHtml(question.context)} = ${escapeHtml(explanation.context)}</strong>. ${escapeHtml(explanation.hint)}`;
 }
@@ -181,25 +213,116 @@ function shuffle(items) {
   return result;
 }
 
-function balancedShuffle(items) {
-  const groups = topicDetails.map(({ id }) => shuffle(items.filter((question) => question.topic === id)));
-  const combined = [];
-  while (groups.some((group) => group.length)) {
-    for (const group of shuffle(groups)) {
-      if (group.length) combined.push(group.pop());
-    }
-  }
-  return combined;
+function matchesFilters(question, { includeTopic = true, includeDifficulty = true } = {}) {
+  return (question.mode ?? "practice") === modeSelect.value
+    && (!includeTopic || topicSelect.value === "mixed" || question.topic === topicSelect.value)
+    && (typeSelect.value === "both" || question.type === typeSelect.value)
+    && (!includeDifficulty || difficultySelect.value === "all" || question.difficulty === difficultySelect.value);
 }
 
 function getQuizPool() {
-  let pool = questionBank;
-  if (topicSelect.value !== "mixed") pool = pool.filter((question) => question.topic === topicSelect.value);
-  if (typeSelect.value !== "both") pool = pool.filter((question) => question.type === typeSelect.value);
-  return pool;
+  const dateKey = state.activeDate;
+  const modeQuestions = questionBank.filter((question) => (question.mode ?? "practice") === modeSelect.value);
+  const dailyBatch = selectDailyQuestions(questionBank, topicDetails, {
+    date: dateKey,
+    mode: modeSelect.value,
+    limit: modeSelect.value === "identify" ? 8 : DAILY_QUESTION_COUNT,
+  });
+  const startingPool = state.freeMode ? modeQuestions : dailyBatch;
+  let deck = startingPool.filter((question) => matchesFilters(question));
+  let fallback = false;
+  const minimum = topicSelect.value === "mixed" ? 8 : 3;
+
+  if (state.freeMode && deck.length < minimum) {
+    const expanded = modeQuestions.filter((question) => matchesFilters(question, { includeTopic: false }));
+    const unique = new Map([...deck, ...selectDeterministically(expanded, `${dateKey}:free-fallback`)].map((question) => [question.id, question]));
+    if (unique.size < minimum) {
+      for (const question of modeQuestions.filter((item) => matchesFilters(item, { includeTopic: false, includeDifficulty: false }))) {
+        unique.set(question.id, question);
+      }
+    }
+    deck = [...unique.values()];
+    fallback = deck.length > 0;
+  } else if (!state.freeMode && deck.length < minimum) {
+    const sameTopic = modeQuestions.filter((question) => matchesFilters(question, { includeTopic: topicSelect.value !== "mixed" }));
+    const dailyUnfiltered = dailyBatch.filter((question) => matchesFilters(question, { includeDifficulty: false }));
+    const seed = `${dateKey}:${modeSelect.value}:${topicSelect.value}:${difficultySelect.value}:${typeSelect.value}`;
+    const expanded = topicSelect.value === "mixed"
+      ? [...dailyUnfiltered, ...selectDeterministically(sameTopic, seed)]
+      : [...deck, ...selectDeterministically(sameTopic, seed)];
+    const unique = new Map(expanded.map((question) => [question.id, question]));
+    deck = [...unique.values()];
+    if (deck.length < minimum) {
+      const sameTopicWithoutDifficulty = modeQuestions.filter((question) => matchesFilters(question, {
+        includeTopic: topicSelect.value !== "mixed",
+        includeDifficulty: false,
+      }));
+      for (const question of selectDeterministically(sameTopicWithoutDifficulty, `${seed}:wide`)) {
+        if (!unique.has(question.id)) unique.set(question.id, question);
+      }
+      deck = [...unique.values()];
+    }
+    if (deck.length < minimum) {
+      for (const question of dailyBatch.filter((item) => matchesFilters(item, { includeTopic: false, includeDifficulty: false }))) {
+        unique.set(question.id, question);
+      }
+      deck = [...unique.values()];
+    }
+    fallback = deck.length > 0;
+  }
+
+  state.fallbackNotice = fallback
+    ? `Hay pocas preguntas para esta combinación; ampliamos el lote con más preguntas ${topicSelect.value === "mixed" ? "del modo activo" : `de ${topicDetails.find(({ id }) => id === topicSelect.value)?.short ?? "este tema"}`} para que puedas seguir practicando.`
+    : "";
+  return state.freeMode ? shuffle(deck) : deck;
 }
 
-function resetQuiz() {
+function currentSessionKey() {
+  return sessionStorageKey({
+    date: state.activeDate,
+    free: state.freeMode,
+    mode: modeSelect.value,
+    topic: topicSelect.value,
+    difficulty: difficultySelect.value,
+    type: typeSelect.value,
+  });
+}
+
+function saveCurrentPreferences() {
+  savePreferences({
+    topic: topicSelect.value,
+    mode: modeSelect.value,
+    difficulty: difficultySelect.value,
+    type: typeSelect.value,
+    glossaryEnabled: state.glossaryEnabled,
+    freeMode: state.freeMode,
+  });
+}
+
+function persistSession() {
+  const key = currentSessionKey();
+  if (!state.deck.length) return;
+  writeJson(key, {
+    date: state.activeDate,
+    deckIds: state.deck.map(({ id }) => id),
+    index: state.index,
+    score: state.score,
+    streak: state.streak,
+    bestStreak: state.bestStreak,
+    elapsedSeconds: Math.floor((Date.now() - state.startedAt) / 1000),
+    stats,
+    history: state.history.map(({ question, answer, correct }) => ({ questionId: question.id, answer, correct })),
+    misses: [...state.misses.keys()],
+    answered: state.answered,
+    lastAnswer: state.lastAnswer,
+    lastCorrect: state.lastCorrect,
+  });
+}
+
+function resetQuiz({ restore = true } = {}) {
+  state.activeDate = getLocalDateKey();
+  typeSelect.disabled = modeSelect.value === "identify";
+  if (typeSelect.disabled) typeSelect.value = "both";
   state.deck = getQuizPool();
   state.index = 0;
   state.selected = null;
@@ -210,15 +333,69 @@ function resetQuiz() {
   state.startedAt = Date.now();
   state.completed = false;
   state.history = [];
+  state.lastAnswer = null;
+  state.lastCorrect = null;
   recentAnswerDetail.hidden = true;
   recentAnswerDetail.textContent = "";
   state.misses.clear();
   state.reviewQueue = null;
   state.reviewMode = false;
   for (const topic of topicDetails) Object.assign(stats[topic.id], { correct: 0, answered: 0 });
-  state.deck = topicSelect.value === "mixed" ? balancedShuffle(state.deck) : shuffle(state.deck);
+
+  if (restore) {
+    const saved = readJson(currentSessionKey());
+    const questionsById = new Map(questionBank.map((question) => [question.id, question]));
+    if (saved?.deckIds?.length && saved.deckIds.every((id) => questionsById.has(id))) {
+      state.deck = saved.deckIds.map((id) => questionsById.get(id));
+      state.index = Math.min(Number(saved.index) || 0, state.deck.length);
+      state.score = Number(saved.score) || 0;
+      state.streak = Number(saved.streak) || 0;
+      state.bestStreak = Number(saved.bestStreak) || 0;
+      state.startedAt = Date.now() - (Number(saved.elapsedSeconds) || 0) * 1000;
+      state.history = (saved.history ?? []).map(({ questionId, answer, correct }) => ({
+        question: questionsById.get(questionId), answer, correct: Boolean(correct),
+      })).filter(({ question }) => question);
+      for (const topic of topicDetails) {
+        const values = saved.stats?.[topic.id];
+        if (values) Object.assign(stats[topic.id], { correct: Number(values.correct) || 0, answered: Number(values.answered) || 0 });
+      }
+      for (const id of saved.misses ?? []) {
+        const question = questionsById.get(id);
+        if (question) state.misses.set(id, question);
+      }
+      state.answered = Boolean(saved.answered);
+      state.lastAnswer = saved.lastAnswer ?? null;
+      state.lastCorrect = typeof saved.lastCorrect === "boolean" ? saved.lastCorrect : null;
+    }
+  }
+
+  saveCurrentPreferences();
   updateStats();
+  const restoredAnswer = state.answered && state.lastAnswer !== null && state.lastCorrect !== null
+    ? { answer: state.lastAnswer, correct: state.lastCorrect }
+    : null;
   renderQuestion();
+  if (restoredAnswer) restoreAnsweredQuestion(restoredAnswer);
+  persistSession();
+  updateDailyIndicator();
+}
+
+function updateDailyIndicator() {
+  const now = new Date();
+  const dateKey = getLocalDateKey(now);
+  if (dateKey !== state.activeDate) resetQuiz({ restore: true });
+  const nextDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const minutesLeft = Math.max(0, Math.ceil((nextDate.getTime() - now.getTime()) / 60000));
+  const hours = Math.floor(minutesLeft / 60);
+  const minutes = minutesLeft % 60;
+  dailyDate.textContent = state.freeMode
+    ? `Modo libre · lote diario ${state.activeDate} guardado`
+    : `Lote diario · ${state.activeDate}`;
+  dailyCountdown.textContent = `Nuevas preguntas en ${hours}h ${String(minutes).padStart(2, "0")}m`;
+  freeModeToggle.textContent = state.freeMode ? "Volver al lote diario" : "Modo libre · Más preguntas";
+  freeModeToggle.setAttribute("aria-pressed", String(state.freeMode));
+  selectionNotice.textContent = state.fallbackNotice;
+  selectionNotice.hidden = !state.fallbackNotice;
 }
 
 function currentQuestion() {
@@ -243,6 +420,10 @@ const quickRules = {
     formula: "Sujeto + was/were + verbo terminado en -ing.",
     example: "They were working at 8 PM.",
   },
+  "phrasal-verbs": {
+    formula: "Verbo + partícula (y, a veces, preposición); revisa si se separa y cómo concuerda con el tiempo verbal.",
+    example: "She turned the lights off. / She turned them off.",
+  },
 };
 
 function updateQuickRule(question) {
@@ -255,6 +436,11 @@ function updateQuickRule(question) {
   }
 
   const rule = quickRules[question.topic];
+  if (question.teaching) {
+    const example = question.prompt.replace(/___/g, question.answer).replace(/\s*\([^)]*\)/g, "");
+    quickRuleContent.innerHTML = `<p><strong>Idea clave:</strong> ${escapeHtml(question.teaching.rule)}</p><p><strong>Ejemplo:</strong> <em>${escapeHtml(example)}</em></p>`;
+    return;
+  }
   const slots = (question.prompt.match(/___/g) ?? []).length;
   const answers = question.answer.split(/\s*\/\s*/);
   const prompt = question.prompt.replace(/\s*\([^)]*\)/g, "");
@@ -279,6 +465,7 @@ function renderQuestion() {
   if (!question) {
     updateQuickRule(null);
     renderCompletion();
+    if (!state.reviewMode) persistSession();
     return;
   }
   state.completed = false;
@@ -293,9 +480,16 @@ function renderQuestion() {
   progressTrack.setAttribute("aria-valuemax", String(deck.length));
   progressTrack.setAttribute("aria-valuenow", String(state.index));
   progressFill.style.width = `${(state.index / deck.length) * 100}%`;
-  questionKind.textContent = question.type === "choice" ? "OPCIÓN MÚLTIPLE" : "COMPLETAR ESPACIOS";
+  questionKind.textContent = question.mode === "identify"
+    ? "IDENTIFICAR EL TIEMPO"
+    : question.type === "choice" ? "OPCIÓN MÚLTIPLE" : "COMPLETAR ESPACIOS";
+  difficultyBadge.textContent = difficultyNames[question.difficulty].toLocaleUpperCase("es");
+  difficultyBadge.dataset.difficulty = question.difficulty;
   topicChip.innerHTML = `<span class="chip-dot"></span>${escapeHtml(topic.short)}`;
-  promptLabel.textContent = question.type === "choice" ? "ELIGE LA FORMA CORRECTA" : "COMPLETA LA FRASE";
+  promptLabel.textContent = question.mode === "identify"
+    ? "¿QUÉ TIEMPO VERBAL SE USA EN LA FRASE?"
+    : question.type === "choice" ? "ELIGE LA FORMA CORRECTA" : "COMPLETA LA FRASE";
+  questionPrompt.dataset.questionId = question.id;
   renderQuestionText(question);
   inspirationNote.hidden = !question.inspiration;
   if (question.inspiration) {
@@ -311,6 +505,7 @@ function renderQuestion() {
   submitButton.innerHTML = `Comprobar respuesta <span aria-hidden="true">↗</span>`;
   submitButton.setAttribute("aria-label", "Comprobar respuesta");
   if (question.type === "blank") answerArea.querySelector("input")?.focus({ preventScroll: true });
+  if (!state.reviewMode) persistSession();
 }
 
 function renderChoices(question) {
@@ -360,6 +555,8 @@ function submitAnswer() {
 
   state.answered = true;
   const correct = isCorrectAnswer(question, answer);
+  state.lastAnswer = answer;
+  state.lastCorrect = correct;
   if (!state.reviewMode) {
     stats[question.topic].answered += 1;
     if (correct) {
@@ -397,6 +594,35 @@ function submitAnswer() {
   submitButton.setAttribute("aria-label", "Avanzar a la siguiente pregunta");
   keyboardHint.textContent = "para continuar";
   submitButton.focus({ preventScroll: true });
+  if (!state.reviewMode) persistSession();
+}
+
+function restoreAnsweredQuestion({ answer, correct }) {
+  const question = currentQuestion();
+  if (!question) return;
+  state.answered = true;
+  state.lastAnswer = answer;
+  state.lastCorrect = correct;
+  state.selected = question.type === "choice" ? answer : null;
+  if (question.type === "choice") {
+    answerArea.querySelectorAll(".answer-option").forEach((button) => {
+      button.disabled = true;
+      if (normalizeAnswer(button.dataset.choice) === normalizeAnswer(question.answer)) button.classList.add("is-correct");
+      else if (normalizeAnswer(button.dataset.choice) === normalizeAnswer(answer)) button.classList.add("is-wrong");
+    });
+  } else {
+    const input = answerArea.querySelector("input");
+    if (input) {
+      input.value = answer;
+      input.disabled = true;
+    }
+  }
+  showFeedback(question, answer, correct);
+  submitButton.disabled = false;
+  submitButton.innerHTML = `${state.index === state.deck.length - 1 ? "Terminar" : "Siguiente pregunta"} <span aria-hidden="true">→</span>`;
+  submitButton.setAttribute("aria-label", "Avanzar a la siguiente pregunta");
+  keyboardHint.textContent = "para continuar";
+  persistSession();
 }
 
 function showFeedback(question, userAnswer, correct) {
@@ -416,6 +642,8 @@ function advanceQuestion() {
   state.index += 1;
   state.selected = null;
   state.answered = false;
+  state.lastAnswer = null;
+  state.lastCorrect = null;
   if (state.reviewMode && state.index >= state.reviewQueue.length) {
     state.reviewMode = false;
     state.reviewQueue = null;
@@ -464,6 +692,7 @@ function renderRecentAnswers() {
       "present-continuous": "PC",
       "to-be": "BE",
       "past-continuous": "PAST",
+      "phrasal-verbs": "PV",
     }[question.topic];
     const result = correct ? "correcta" : "incorrecta";
     return `<button class="recent-answer-badge ${correct ? "is-correct" : "is-incorrect"}" type="button" data-history-index="${index}" title="${escapeHtml(topic.short)} · ${result}" aria-label="${correct ? "Correcta" : "Incorrecta"}, ${escapeHtml(topic.short)}: ${escapeHtml(question.prompt)}">${correct ? "✓" : "✗"} ${code}</button>`;
@@ -501,7 +730,8 @@ function updateStats() {
   sessionGoalTrack.setAttribute("aria-valuenow", String(Math.min(attempted, goal)));
   sessionGoalFill.style.width = `${Math.min(100, (attempted / goal) * 100)}%`;
   accuracyValue.textContent = attempted ? `${Math.round((totalCorrect / attempted) * 100)}%` : "—";
-  topicsDone.textContent = `${activeTopics} / 4`;
+  difficultySummary.textContent = difficultyNames[difficultySelect.value];
+  topicsDone.textContent = `${activeTopics} / ${topicDetails.length}`;
   topicList.innerHTML = topicDetails.map((topic) => {
     const item = stats[topic.id];
     const percentage = item.answered ? Math.round((item.correct / item.answered) * 100) : 0;
@@ -538,17 +768,27 @@ function selectByNumber(number) {
   if (button && !state.answered) selectChoice(button, button.dataset.choice);
 }
 
-topicSelect.addEventListener("change", resetQuiz);
-typeSelect.addEventListener("change", resetQuiz);
-restartButton.addEventListener("click", resetQuiz);
+topicSelect.addEventListener("change", () => resetQuiz({ restore: true }));
+typeSelect.addEventListener("change", () => resetQuiz({ restore: true }));
+modeSelect.addEventListener("change", () => {
+  if (modeSelect.value === "identify") typeSelect.value = "both";
+  resetQuiz({ restore: true });
+});
+difficultySelect.addEventListener("change", () => resetQuiz({ restore: true }));
+freeModeToggle.addEventListener("click", () => {
+  state.freeMode = !state.freeMode;
+  resetQuiz({ restore: true });
+});
+restartButton.addEventListener("click", () => resetQuiz({ restore: false }));
 reviewButton.addEventListener("click", startReview);
 submitButton.addEventListener("click", () => {
-  if (state.completed) resetQuiz();
+  if (state.completed) resetQuiz({ restore: false });
   else submitAnswer();
 });
 
 glossaryToggle.addEventListener("change", () => {
   state.glossaryEnabled = glossaryToggle.checked;
+  saveCurrentPreferences();
   closeGlossaryPopover();
   const question = currentQuestion();
   if (question) renderQuestionText(question);
@@ -606,7 +846,7 @@ document.addEventListener("keydown", (event) => {
     if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     if (submitButton.disabled) return;
-    if (state.completed) resetQuiz();
+    if (state.completed) resetQuiz({ restore: false });
     else submitAnswer();
     return;
   }
@@ -618,5 +858,7 @@ document.addEventListener("keydown", (event) => {
 
 const practiceTimer = setInterval(updatePracticeTime, 1000);
 practiceTimer.unref?.();
+const dailyTimer = setInterval(updateDailyIndicator, 1000);
+dailyTimer.unref?.();
 
-resetQuiz();
+resetQuiz({ restore: true });

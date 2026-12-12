@@ -1,3 +1,6 @@
+import { identifyQuestions } from "./identify-questions.mjs";
+import { phrasalQuestions } from "./phrasal-questions.mjs";
+
 const topics = {
   simple: "present-simple",
   continuous: "present-continuous",
@@ -20,6 +23,7 @@ export const topicDetails = [
   { id: topics.continuous, name: "Present Continuous", short: "Present Continuous", color: "#789b85" },
   { id: topics.be, name: 'Present Simple · Verb "To Be"', short: 'Present Simple · To Be', color: "#9481b7" },
   { id: topics.past, name: "Past Continuous", short: "Past Continuous", color: "#c39755" },
+  { id: "phrasal-verbs", name: "Phrasal Verbs", short: "Phrasal Verbs", color: "#6e9a9c" },
 ];
 
 export const questionBank = [
@@ -164,6 +168,16 @@ export const questionBank = [
   blank("past-32", topics.past, "at that moment", "The children ___ (not / pay) attention at that moment while the teacher was speaking.", "weren't paying", "Use were not + verb-ing with children for a negative action in progress in the past.", "Children is plural, so use weren't; the main verb needs -ing.", ["were not paying"]),
 ];
 
+questionBank.push(...phrasalQuestions, ...identifyQuestions);
+
+for (const question of questionBank) {
+  question.mode ??= "practice";
+  if (!question.difficulty) {
+    const number = Number(question.id.match(/\d+$/)?.[0] ?? 1);
+    question.difficulty = number <= 8 ? "basic" : number <= 20 ? "intermediate" : "advanced";
+  }
+}
+
 const glossaryByContext = {
   "every weekday": { meaning: "cada día de lunes a viernes", note: "Señala una rutina que se repite." },
   "on Sundays": { meaning: "los domingos", note: "Indica algo que suele pasar cada domingo." },
@@ -260,7 +274,7 @@ const glossaryByQuestion = {
 
 for (const question of questionBank) {
   const definition = glossaryByQuestion[question.id] ?? glossaryByContext[question.context];
-  if (definition) question.glossary = [{ phrase: definition.phrase ?? question.context, ...definition }];
+  if (!question.glossary && definition) question.glossary = [{ phrase: definition.phrase ?? question.context, ...definition }];
 }
 
 const inspirationByQuestion = new Map([

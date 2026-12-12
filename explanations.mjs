@@ -206,6 +206,19 @@ function explainDistractor(question, option) {
 }
 
 export function getFriendlyExplanation(question) {
+  if (question.teaching) {
+    return {
+      context: question.teaching.contextTranslation,
+      hint: question.teaching.hint,
+      rule: question.teaching.rule,
+      reminder: question.teaching.reminder,
+      distractors: question.type === "choice"
+        ? question.choices
+          .filter((choice) => normalizeAnswer(choice.text) !== normalizeAnswer(question.answer))
+          .map((choice) => ({ text: choice.text, reason: choice.why }))
+        : [],
+    };
+  }
   return {
     context: contextTranslations[question.context] ?? "mira la pista de tiempo",
     hint: friendlyHint(question),

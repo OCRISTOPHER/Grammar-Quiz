@@ -2,16 +2,64 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { isCorrectAnswer, normalizeAnswer, questionBank, topicDetails } from "./questions.mjs";
 import { getFriendlyExplanation } from "./explanations.mjs";
+import { getLocalDateKey, getPreviousDateKey, selectDailyQuestions, selectDeterministically } from "./selection.mjs";
+import { PREFERENCES_KEY, loadPreferences, readJson, savePreferences, sessionStorageKey, writeJson } from "./storage.mjs";
 
-assert.equal(questionBank.length, 128);
-assert.equal(new Set(questionBank.map((question) => question.id)).size, 128);
+assert.equal(questionBank.length, 164);
+assert.equal(new Set(questionBank.map((question) => question.id)).size, 164);
 
 for (const topic of topicDetails) {
   const questions = questionBank.filter((question) => question.topic === topic.id);
-  assert.equal(questions.length, 32, `${topic.id} should have 32 questions`);
-  assert.equal(questions.filter((question) => question.type === "choice").length, 16);
-  assert.equal(questions.filter((question) => question.type === "blank").length, 16);
+  if (topic.id === "phrasal-verbs") {
+    assert.equal(questions.length, 20);
+    assert.equal(questions.filter((question) => question.type === "choice").length, 10);
+    assert.equal(questions.filter((question) => question.type === "blank").length, 10);
+  } else {
+    assert.equal(questions.filter((question) => question.mode === "practice").length, 32);
+    assert.equal(questions.filter((question) => question.mode === "identify").length, 4);
+    assert.equal(questions.filter((question) => question.type === "choice" && question.mode === "practice").length, 16);
+    assert.equal(questions.filter((question) => question.type === "blank" && question.mode === "practice").length, 16);
+  }
 }
+assert.ok(questionBank.every((question) => ["basic", "intermediate", "advanced"].includes(question.difficulty)));
+assert.equal(questionBank.filter((question) => question.mode === "identify").length, 16);
+assert.ok(questionBank.filter((question) => question.topic === "phrasal-verbs").every(({ teaching }) => teaching?.rule && teaching?.hint));
+
+const dailyQuestions = selectDailyQuestions(questionBank, topicDetails, { date: "2026-12-12" });
+const repeatedDailyQuestions = selectDailyQuestions(questionBank, topicDetails, { date: "2026-12-12" });
+const followingDailyQuestions = selectDailyQuestions(questionBank, topicDetails, { date: "2026-12-13" });
+assert.equal(dailyQuestions.length, 20);
+assert.deepEqual(dailyQuestions.map(({ id }) => id), repeatedDailyQuestions.map(({ id }) => id), "a day's question batch should be stable");
+assert.notDeepEqual(dailyQuestions.map(({ id }) => id), followingDailyQuestions.map(({ id }) => id), "a new local date should produce a different batch");
+assert.equal(dailyQuestions.filter(({ id }) => followingDailyQuestions.some((question) => question.id === id)).length, 0, "the next batch should avoid yesterday's questions when alternatives exist");
+for (const topic of topicDetails) assert.equal(dailyQuestions.filter((question) => question.topic === topic.id).length, 4);
+const identifyToday = selectDailyQuestions(questionBank, topicDetails, { date: "2026-12-12", mode: "identify", limit: 8 });
+const identifyTomorrow = selectDailyQuestions(questionBank, topicDetails, { date: "2026-12-13", mode: "identify", limit: 8 });
+assert.equal(identifyToday.length, 8);
+assert.equal(identifyToday.filter(({ id }) => identifyTomorrow.some((question) => question.id === id)).length, 0);
+assert.equal(getLocalDateKey(new Date(2026, 11, 12, 23, 59)), "2026-12-12");
+assert.equal(getPreviousDateKey("2026-01-01"), "2025-12-31");
+const orderSource = [1, 2, 3, 4];
+assert.deepEqual(selectDeterministically(orderSource, "seed"), selectDeterministically(orderSource, "seed"));
+assert.deepEqual(orderSource, [1, 2, 3, 4], "deterministic shuffling should not mutate the source");
+
+class MemoryStorage {
+  values = new Map();
+  getItem(key) { return this.values.get(key) ?? null; }
+  setItem(key, value) { this.values.set(key, String(value)); }
+}
+const storage = new MemoryStorage();
+assert.equal(savePreferences({ difficulty: "advanced" }, storage), true);
+assert.deepEqual(loadPreferences(storage), { difficulty: "advanced" });
+assert.equal(PREFERENCES_KEY, "nanastudy:preferences:v1");
+assert.equal(writeJson("broken", "{", storage), true);
+storage.setItem("malformed", "{");
+assert.equal(readJson("malformed", storage), null);
+assert.notEqual(
+  sessionStorageKey({ date: "2026-12-12", mode: "practice", topic: "mixed", difficulty: "all", type: "both" }),
+  sessionStorageKey({ date: "2026-12-12", free: true, mode: "practice", topic: "mixed", difficulty: "all", type: "both" }),
+  "daily and free sessions must use separate storage keys",
+);
 
 const inspiredQuestions = questionBank.filter((question) => question.inspiration);
 assert.equal(inspiredQuestions.length, 11);
@@ -54,8 +102,13 @@ for (const question of questionBank) {
     assert.ok(question.prompt.includes(entry.phrase), `${question.id} glossary phrase must occur in its test sentence`);
   }
   assert.ok(isCorrectAnswer(question, question.answer), `${question.id} should accept its expected answer`);
+  if (question.mode === "identify") {
+    assert.ok(question.focus && question.prompt.includes(question.focus), `${question.id} needs a clearly identified verb phrase`);
+    assert.equal(question.choices.length, 4);
+    assert.ok(question.teaching.hint.includes("auxiliar"), `${question.id} should explain how to inspect the auxiliary`);
+  }
   const explanation = getFriendlyExplanation(question);
-  assert.ok(explanation.context && explanation.rule.startsWith("La pista"), `${question.id} needs a simple Spanish explanation`);
+  assert.ok(explanation.context && explanation.rule.length > 30, `${question.id} needs a clear explanation`);
   assert.ok(explanation.hint.length > 30, `${question.id} needs a clear clue before answering`);
   assert.notEqual(explanation.context, "mira la pista de tiempo", `${question.id} needs its time clue translated`);
   if (question.type === "choice") {
@@ -63,7 +116,12 @@ for (const question of questionBank) {
     assert.equal(question.choices.filter((choice) => normalizeAnswer(choice.text) === normalizeAnswer(question.answer)).length, 1);
     assert.ok(question.choices.filter((choice) => normalizeAnswer(choice.text) !== normalizeAnswer(question.answer)).every((choice) => choice.why));
     assert.equal(explanation.distractors.length, 3, `${question.id} should explain every incorrect option`);
-    assert.ok(explanation.distractors.every((choice) => choice.reason.length > 30 && !question.choices.find((item) => item.text === choice.text).why.includes(choice.reason)));
+    assert.ok(explanation.distractors.every((choice) => choice.reason.length > 30));
+    if (question.teaching) {
+      assert.ok(explanation.distractors.every((choice) => choice.reason === question.choices.find((item) => item.text === choice.text).why));
+    } else {
+      assert.ok(explanation.distractors.every((choice) => !question.choices.find((item) => item.text === choice.text).why.includes(choice.reason)));
+    }
   } else {
     assert.ok(isCorrectAnswer(question, question.answer.replace(" / ", " ")), `${question.id} should accept answers without slash separators`);
     assert.ok(explanation.reminder.startsWith("Recuerda:"), `${question.id} needs a friendly memory tip`);
@@ -189,18 +247,19 @@ globalThis.HTMLSelectElement = FakeSelect;
 globalThis.HTMLButtonElement = FakeButton;
 
 const selectors = [
-  "topic-select", "type-select", "question-count", "question-kind", "progress-track", "progress-fill",
+  "topic-select", "type-select", "mode-select", "difficulty-select", "daily-date", "daily-countdown", "free-mode-toggle", "selection-notice",
+  "question-count", "question-kind", "difficulty-badge", "progress-track", "progress-fill",
   "topic-chip", "glossary-toggle", "glossary-popover", "prompt-label", "question-prompt", "inspiration-note", "inspiration-text", "inspiration-credit",
   "context-hint", "nana-phrase-track", "nana-phrase-status", "nana-previous", "nana-next", "nana-pause",
   "answer-area", "feedback",
   "submit-button", "keyboard-hint", "restart-button", "review-button", "score-value", "streak-value",
   "best-streak-value", "practice-time-value", "session-goal-count", "session-goal-track", "session-goal-fill",
-  "accuracy-value", "topics-done", "topic-list", "recent-answer-list", "recent-answer-detail", "quick-rule-content", "review-count",
+  "accuracy-value", "difficulty-summary", "topics-done", "topic-list", "recent-answer-list", "recent-answer-detail", "quick-rule-content", "review-count",
 ];
 const elementFor = (id) => {
-  if (id === "topic-select" || id === "type-select") return new FakeSelect();
+  if (["topic-select", "type-select", "mode-select", "difficulty-select"].includes(id)) return new FakeSelect();
   if (id === "glossary-toggle") return new FakeInput();
-  if (["submit-button", "restart-button", "review-button", "nana-previous", "nana-next", "nana-pause"].includes(id)) return new FakeButton();
+  if (["submit-button", "restart-button", "review-button", "free-mode-toggle", "nana-previous", "nana-next", "nana-pause"].includes(id)) return new FakeButton();
   const element = new FakeElement();
   element.id = id;
   if (id === "glossary-popover") {
@@ -213,6 +272,8 @@ const elementFor = (id) => {
 const elements = new Map(selectors.map((id) => [`#${id}`, elementFor(id)]));
 elements.get("#topic-select").value = "mixed";
 elements.get("#type-select").value = "both";
+elements.get("#mode-select").value = "practice";
+elements.get("#difficulty-select").value = "all";
 elements.get("#glossary-toggle").checked = true;
 elements.get("#context-hint").lastSpan = new FakeElement("span");
 elements.get("#nana-phrase-track").children = Array.from({ length: 11 }, () => {
@@ -234,11 +295,14 @@ globalThis.document = {
   addEventListener: (type, listener) => { (documentListeners[type] ??= []).push(listener); },
   dispatch: (type, event) => { for (const listener of documentListeners[type] ?? []) listener(event); },
 };
+globalThis.localStorage = new MemoryStorage();
 
 await import("./app.mjs");
 
-assert.match(elements.get("#question-count").innerHTML, /PREGUNTA 01 <span>\/ 128<\/span>/);
-assert.equal(elements.get("#progress-track").attributes["aria-valuemax"], "128");
+assert.match(elements.get("#question-count").innerHTML, /PREGUNTA 01 <span>\/ 20<\/span>/);
+assert.equal(elements.get("#progress-track").attributes["aria-valuemax"], "20");
+assert.match(elements.get("#daily-date").textContent, /Lote diario · \d{4}-\d{2}-\d{2}/);
+assert.match(elements.get("#daily-countdown").textContent, /Nuevas preguntas en \d+h \d+m/);
 
 const nanaPhraseSlides = elements.get("#nana-phrase-track").children;
 assert.equal(nanaPhraseStatus.textContent, "1 / 11");
@@ -256,10 +320,10 @@ assert.equal(elements.get("#session-goal-fill").style.width, "0%");
 assert.equal(elements.get("#best-streak-value").textContent, "0");
 assert.match(elements.get("#practice-time-value").textContent, /^\d{2}:\d{2}$/);
 assert.match(elements.get("#quick-rule-content").innerHTML, /Fórmula:[\s\S]*Ejemplo:/);
-assert.equal(elements.get("#topic-list").querySelectorAll(".topic-progress-filter").length, 4);
+assert.equal(elements.get("#topic-list").querySelectorAll(".topic-progress-filter").length, 5);
 elements.get("#topic-list").querySelectorAll(".topic-progress-filter").find((button) => button.dataset.topic === "present-continuous").click();
 assert.equal(elements.get("#topic-select").value, "present-continuous", "topic mastery buttons should filter the quiz");
-assert.equal(elements.get("#session-goal-count").textContent, "0 / 20", "the session goal should remain capped at 20 questions");
+assert.match(elements.get("#session-goal-count").textContent, /^0 \/ [1-9]\d?$/, "the session goal should reflect the filtered daily batch");
 
 const topicSelect = elements.get("#topic-select");
 const typeSelect = elements.get("#type-select");
@@ -273,10 +337,7 @@ const answerArea = elements.get("#answer-area");
 const escapeHtml = (value) => value.replace(/[&<>"']/g, (character) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
-const activeQuestion = () => questionBank.find((question) => question.topic === topicSelect.value
-  && question.type === typeSelect.value
-  && questionPrompt.innerHTML.replace(/<button class="glossary-term"[^>]*>(.*?)<\/button>/g, "$1")
-    === escapeHtml(question.prompt).replace(/___/g, '<span class="blank-mark">___</span>'));
+const activeQuestion = () => questionBank.find((question) => question.id === questionPrompt.dataset.questionId);
 
 topicSelect.value = "present-simple";
 topicSelect.dispatch("change");
@@ -341,7 +402,7 @@ assert.match(elements.get("#feedback").innerHTML, /quiere decir/);
 assert.ok(!elements.get("#feedback").innerHTML.includes(question.rule), "feedback should not show the technical English rule verbatim");
 assert.match(elements.get("#score-value").innerHTML, /^1<span> \/ 1<\/span>/);
 assert.equal(elements.get("#best-streak-value").textContent, "1");
-assert.equal(elements.get("#session-goal-count").textContent, "1 / 16");
+assert.match(elements.get("#session-goal-count").textContent, /^1 \/ \d+$/);
 assert.match(elements.get("#quick-rule-content").innerHTML, /Sujeto \+ verbo base/);
 assert.match(elements.get("#topic-list").innerHTML, /1\/1 · 100%/);
 assert.equal(elements.get("#recent-answer-list").querySelectorAll(".recent-answer-badge").length, 1);
@@ -392,7 +453,7 @@ typeSelect.value = "blank";
 typeSelect.dispatch("change");
 Math.random = originalRandom;
 question = activeQuestion();
-assert.equal(question.id, "ps-02", "the vocabulary regression should use a prompt containing its glossary phrase");
+assert.ok(question.glossary?.length, "the selected fill-in question should retain an interactive glossary entry");
 assert.match(questionPrompt.innerHTML, /class="glossary-term"/, "the prompt sentence should contain the interactive vocabulary");
 assert.doesNotMatch(elements.get("#context-hint").lastSpan.innerHTML, /class="glossary-term"/, "the hint should not contain interactive vocabulary");
 const promptGlossaryTrigger = questionPrompt.querySelectorAll(".glossary-term")[0];
@@ -401,4 +462,78 @@ document.dispatch("click", { target: promptGlossaryTrigger, preventDefault() {},
 assert.equal(glossaryPopover.hidden, false, "tapping the prompt vocabulary should open its definition");
 assert.match(glossaryPopover.innerHTML, new RegExp(question.glossary[0].meaning));
 
-console.log("PASS: 128-question bank, prompt vocabulary, clearer context clues, 11-slide NANA carousel, inspiration notes, strict answer validation, scoring, feedback, review/resume, fill-in, and Enter shortcut.");
+const phrasalPronoun = questionBank.find((item) => item.id === "pv-01");
+assert.ok(isCorrectAnswer(phrasalPronoun, "turn them off"));
+assert.ok(!isCorrectAnswer(phrasalPronoun, "turn off them"), "a pronoun must precede the particle in this separable phrasal verb");
+assert.ok(isCorrectAnswer(questionBank.find((item) => item.id === "pv-17"), "have not found out"));
+
+const modeSelect = elements.get("#mode-select");
+const difficultySelect = elements.get("#difficulty-select");
+const selectionNotice = elements.get("#selection-notice");
+const freeModeToggle = elements.get("#free-mode-toggle");
+modeSelect.value = "practice";
+modeSelect.dispatch("change");
+topicSelect.value = "phrasal-verbs";
+topicSelect.dispatch("change");
+typeSelect.value = "choice";
+typeSelect.dispatch("change");
+difficultySelect.value = "advanced";
+difficultySelect.dispatch("change");
+question = activeQuestion();
+assert.ok(question?.id.startsWith("pv-"), "the Phrasal Verbs topic should show phrasal-verb exercises");
+assert.equal(question.difficulty, "advanced", "topic and difficulty filters should work together");
+assert.equal(elements.get("#difficulty-badge").textContent, "AVANZADO");
+assert.equal(JSON.parse(localStorage.getItem(PREFERENCES_KEY)).difficulty, "advanced", "difficulty selection should persist");
+
+topicSelect.value = "mixed";
+topicSelect.dispatch("change");
+difficultySelect.value = "all";
+difficultySelect.dispatch("change");
+modeSelect.value = "identify";
+modeSelect.dispatch("change");
+assert.equal(typeSelect.disabled, true, "question-type filtering should not empty the identify mode");
+assert.match(elements.get("#question-kind").textContent, /IDENTIFICAR EL TIEMPO/);
+assert.match(questionPrompt.innerHTML, /class="tense-focus"/, "the verb phrase being identified should be visually marked");
+assert.equal(activeQuestion()?.mode, "identify", "the identify mode should render a question from its dedicated bank");
+question = activeQuestion();
+answerArea.querySelectorAll(".answer-option").find((option) => option.dataset.choice === question.answer).click();
+submitButton.click();
+assert.match(elements.get("#feedback").innerHTML, /La idea:/);
+assert.match(elements.get("#feedback").innerHTML, /¿Y las otras opciones\?/);
+assert.equal(elements.get("#progress-track").attributes["aria-valuemax"], "8");
+
+topicSelect.value = "phrasal-verbs";
+topicSelect.dispatch("change");
+assert.equal(selectionNotice.hidden, false, "an unavailable topic-mode combination should fall back with a discreet notice");
+assert.ok(questionPrompt.innerHTML.length > 0, "the identify mode should fall back to its daily batch instead of rendering an empty page");
+const dailyText = elements.get("#daily-date").textContent;
+const dailyKey = [...localStorage.values.keys()].find((key) => key.includes(":daily:") && key.includes(":identify:phrasal-verbs:all:both"));
+assert.ok(dailyKey, "the daily session should be saved under its local-date and filter key");
+const savedDailySession = localStorage.getItem(dailyKey);
+freeModeToggle.click();
+assert.match(elements.get("#daily-date").textContent, /Modo libre/);
+assert.ok(elements.get("#question-count").innerHTML.includes("/ 16"), "free mode should expand to the full identify bank");
+assert.equal(localStorage.getItem(dailyKey), savedDailySession, "free practice must not overwrite the daily session");
+assert.ok([...localStorage.values.keys()].some((key) => key.includes(":free:identify:phrasal-verbs:all:both")));
+freeModeToggle.click();
+assert.equal(elements.get("#daily-date").textContent, dailyText, "returning to daily mode should restore its date indicator");
+
+modeSelect.value = "practice";
+modeSelect.dispatch("change");
+topicSelect.value = "present-simple";
+topicSelect.dispatch("change");
+typeSelect.value = "choice";
+typeSelect.dispatch("change");
+difficultySelect.value = "all";
+difficultySelect.dispatch("change");
+elements.get("#restart-button").click();
+question = activeQuestion();
+answerArea.querySelectorAll(".answer-option").find((option) => option.dataset.choice === question.answer).click();
+submitButton.click();
+const progressBeforeFreeMode = elements.get("#score-value").innerHTML;
+freeModeToggle.click();
+freeModeToggle.click();
+assert.equal(elements.get("#score-value").innerHTML, progressBeforeFreeMode, "a submitted daily answer should survive switching to and from free mode");
+assert.equal(elements.get("#feedback").hidden, false, "the answered question and its feedback should restore after returning to the daily session");
+
+console.log("PASS: 164-question bank, deterministic balanced rotation, anti-repeat, difficulty and mode filters, isolated persistent sessions, glossary, explanations, scoring, review, and free practice.");
